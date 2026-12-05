@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { signPayload, verifyPayload } from "../../../../lib/oauth";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
   const userResponse = await fetch("https://api.github.com/user", { headers: { Authorization: "Bearer " + token.access_token, Accept: "application/vnd.github+json" }, cache: "no-store" });
   const user = await userResponse.json().catch(() => ({}));
   if (!userResponse.ok || typeof user.login !== "string" || user.login.toLowerCase() !== allowedLogin) return Response.json({ error: "access_denied", error_description: "This MCP server is restricted to its configured GitHub account." }, { status: 403 });
-  const authCode = signPayload({ typ: "oauth_code", login: user.login, clientId: p.clientId, redirectUri: p.redirectUri, challenge: p.challenge, exp: Math.floor(Date.now()/1000)+120 });
+  const authCode = signPayload({ typ: "oauth_code", jti: randomUUID(), login: user.login, clientId: p.clientId, redirectUri: p.redirectUri, challenge: p.challenge, exp: Math.floor(Date.now()/1000)+120 });
   const redirect = new URL(p.redirectUri);
   redirect.searchParams.set("code", authCode);
   redirect.searchParams.set("state", p.state);

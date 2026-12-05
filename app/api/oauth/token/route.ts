@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { signPayload, verifyPayload, verifyClientId, verifyClientSecret } from "../../../../lib/oauth";
+import { consumeAuthorizationCode } from "../../../../lib/oauth-replay";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,8 +44,22 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid_client" }, { status: 401, headers: { "Cache-Control": "no-store", "WWW-Authenticate": 'Basic realm="oauth-token"' } });
   }
 
-  const p = verifyPayload<{typ:string;login:string;clientId:string;redirectUri:string;challenge:string;exp:number}>(body.code);
-  if (!p || p.typ !== "oauth_code" || p.clientId !== clientId || p.redirectUri !== body.redirect_uri || !verifyClientId(clientId, body.redirect_uri)) {
+  const p = verifyPayload<{typ:string;jti:string;login:string;clientId:string;redirectUri:string;challenge:string;exp:number}>(body.code);
+  const allowedLogin = (process.env.GITHUB_OAUTH_ALLOWED_LOGIN || "").toLowerCase();
+  if (
+    !p ||
+    p.typ !== "oauth_code" ||
+    typeof p.jti !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(p.jti) ||
+    typeof p.login !== "string" ||
+    !allowedLogin ||
+    p.login.toLowerCase() !== allowedLogin ||
+    p.clientId !== clientId ||
+    p.redirectUri !== body.redirect_uri ||
+    typeof p.challenge !== "string" ||
+    !/^[A-Za-z0-9_-]{43}$/.test(p.challenge) ||
+    !verifyClientId(clientId, body.redirect_uri)
+  ) {
     return Response.json({ error: "invalid_grant" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
   if (!/^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)) {
@@ -55,6 +70,19 @@ export async function POST(request: Request) {
   const expected = Buffer.from(p.challenge);
   const actual = Buffer.from(challenge);
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+    return Response.json({ error: "invalid_grant" }, { status: 400, headers: { "Cache-Control": "no-store" } });
+  }
+
+  let consumed: "consumed" | "replayed";
+  try {
+    consumed = await consumeAuthorizationCode(p.jti);
+  } catch {
+    return Response.json(
+      { error: "server_error", error_description: "OAuth replay protection storage is unavailable." },
+      { status: 503, headers: { "Cache-Control": "no-store", Pragma: "no-cache" } }
+    );
+  }
+  if (consumed === "replayed") {
     return Response.json({ error: "invalid_grant" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
 
