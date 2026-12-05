@@ -21,7 +21,9 @@ export function verifyPayload<T extends Record<string, any>>(token: string): T |
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
   try {
     const value = JSON.parse(unb64(parts[0])) as T;
-    if (typeof value.exp === "number" && value.exp < Math.floor(Date.now() / 1000)) return null;
+    // Every signed OAuth state, authorization code, and access token must expire.
+    // Reject missing or malformed expiry claims instead of treating them as non-expiring.
+    if (typeof value.exp !== "number" || !Number.isSafeInteger(value.exp) || value.exp <= Math.floor(Date.now() / 1000)) return null;
     return value;
   } catch { return null; }
 }
