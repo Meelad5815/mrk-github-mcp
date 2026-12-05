@@ -44,7 +44,19 @@ export async function POST(request: Request) {
   }
 
   const p = verifyPayload<{typ:string;login:string;clientId:string;redirectUri:string;challenge:string;exp:number}>(body.code);
-  if (!p || p.typ !== "oauth_code" || p.clientId !== clientId || p.redirectUri !== body.redirect_uri || !verifyClientId(clientId, body.redirect_uri)) {
+  const allowedLogin = (process.env.GITHUB_OAUTH_ALLOWED_LOGIN || "").toLowerCase();
+  if (
+    !p ||
+    p.typ !== "oauth_code" ||
+    typeof p.login !== "string" ||
+    !allowedLogin ||
+    p.login.toLowerCase() !== allowedLogin ||
+    p.clientId !== clientId ||
+    p.redirectUri !== body.redirect_uri ||
+    typeof p.challenge !== "string" ||
+    !/^[A-Za-z0-9_-]{43}$/.test(p.challenge) ||
+    !verifyClientId(clientId, body.redirect_uri)
+  ) {
     return Response.json({ error: "invalid_grant" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
   if (!/^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)) {
